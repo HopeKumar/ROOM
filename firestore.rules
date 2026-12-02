@@ -1,0 +1,323 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isUser(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isRoomOwner(roomId) {
+      return isSignedIn() && 
+        exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+        get(/databases/$(database)/documents/rooms/$(roomId)).data.ownerId == request.auth.uid;
+    }
+
+    function isRoomMember(roomId) {
+      return isSignedIn() && (
+        isRoomOwner(roomId) ||
+        exists(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid))
+      );
+    }
+
+    function isPublicRoom(roomId) {
+      return exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+        get(/databases/$(database)/documents/rooms/$(roomId)).data.visibility == 'public';
+    }
+
+    // User Profiles & Personal Media Library
+    match /users/{userId} {
+      allow read: if true;
+      allow write: if isUser(userId);
+
+      // Private Account Subcollection (Sensitive fields like email)
+      match /private/{docId} {
+        allow read, write: if isUser(userId);
+      }
+
+      // User Notifications Subcollection
+      match /notifications/{notificationId} {
+        allow read, delete: if isUser(userId);
+
+        allow update: if isUser(userId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt']) &&
+          request.resource.data.targetUid == userId;
+
+        allow create: if isSignedIn() &&
+          request.resource.data.actorUid == request.auth.uid &&
+          request.resource.data.targetUid == userId &&
+          request.resource.data.read == false &&
+          request.resource.data.type in ['friend_request', 'friend_request_accepted', 'room_invite'] &&
+          (
+            (request.resource.data.type == 'friend_request' && exists(/databases/$(database)/documents/friendships/$(request.resource.data.entityId))) ||
+            (request.resource.data.type == 'friend_request_accepted' && exists(/databases/$(database)/documents/friendships/$(request.resource.data.entityId))) ||
+            (request.resource.data.type == 'room_invite' && exists(/databases/$(database)/documents/room_invites/$(request.resource.data.entityId)))
+          );
+      }
+
+      // Personal Media Library Subcollection
+      match /media/{mediaId} {
+        allow read: if isUser(userId);
+
+        allow create: if isUser(userId) &&
+          request.resource.data.ownerUid == userId &&
+          request.resource.data.id == mediaId &&
+          request.resource.data.title is string &&
+          request.resource.data.title.size() <= 200 &&
+          request.resource.data.description is string &&
+          request.resource.data.description.size() <= 1000 &&
+          request.resource.data.sizeBytes is number &&
+          request.resource.data.sizeBytes <= 524288000 &&
+          request.resource.data.status == 'uploading' &&
+          request.resource.data.processingStatus == 'uploading' &&
+          request.resource.data.keys().hasOnly([
+            'id', 'ownerUid', 'title', 'description', 'fileName',
+            'mediaType', 'mimeType', 'sizeBytes', 'status',
+            'processingStatus', 'createdAt', 'updatedAt'
+          ]);
+
+        allow update: if isUser(userId) &&
+          resource.data.ownerUid == userId &&
+          request.resource.data.ownerUid == userId &&
+          request.resource.data.id == resource.data.id &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'description', 'updatedAt']);
+
+        allow delete: if isUser(userId) && resource.data.ownerUid == userId;
+      }
+    }
+
+    // Rooms Collection
+    match /rooms/{roomId} {
+      allow read: if true;
+
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+
+      allow update: if isSignedIn() && 
+        request.resource.data.ownerId == resource.data.ownerId &&
+        isRoomMember(roomId);
+
+      allow delete: if isRoomOwner(roomId);
+
+      // Room Members Subcollection
+      match /members/{memberId} {
+        allow read: if isSignedIn() && (
+          isPublicRoom(roomId) || 
+          isRoomMember(roomId) || 
+          request.auth.uid == memberId ||
+          exists(/databases/$(database)/documents/rooms/$(roomId))
+        );
+
+        allow create: if isSignedIn() && request.auth.uid == memberId && (
+          request.resource.data.role != 'owner' || 
+          isRoomOwner(roomId) ||
+          (existsAfter(/databases/$(database)/documents/rooms/$(roomId)) && getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.ownerId == request.auth.uid)
+        );
+
+        allow update: if isSignedIn() && (
+          request.auth.uid == memberId || 
+          isRoomOwner(roomId) ||
+          isRoomMember(roomId)
+        );
+
+        allow delete: if isSignedIn() && (
+          request.auth.uid == memberId || 
+          isRoomOwner(roomId) ||
+          isRoomMember(roomId)
+        );
+      }
+
+      // Room Media Shares Subcollection (Explicit Sharing Consent)
+      match /mediaShares/{mediaId} {
+        allow read: if isSignedIn() && (isPublicRoom(roomId) || isRoomMember(roomId));
+
+        allow create: if isSignedIn() &&
+          request.resource.data.mediaId == mediaId &&
+          request.resource.data.roomId == roomId &&
+          request.resource.data.ownerUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)/media/$(mediaId)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)/media/$(mediaId)).data.processingStatus == 'ready';
+
+        allow update: if isSignedIn() &&
+          resource.data.ownerUid == request.auth.uid &&
+          request.resource.data.ownerUid == resource.data.ownerUid &&
+          request.resource.data.mediaId == resource.data.mediaId &&
+          request.resource.data.roomId == resource.data.roomId &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'revokedAt', 'updatedAt']);
+
+        allow delete: if isSignedIn() && (
+          resource.data.ownerUid == request.auth.uid ||
+          isRoomOwner(roomId) ||
+          isRoomMember(roomId)
+        );
+      }
+
+      // Room Messages Subcollection
+      match /messages/{messageId} {
+        allow read: if isRoomMember(roomId);
+
+        allow create: if isRoomMember(roomId) && 
+          request.resource.data.senderId == request.auth.uid &&
+          request.resource.data.text is string &&
+          request.resource.data.text.size() > 0 &&
+          request.resource.data.text.size() <= 1000;
+
+        allow update, delete: if false;
+      }
+
+      // Room Reactions Subcollection
+      match /reactions/{reactionId} {
+        allow read: if isRoomMember(roomId);
+
+        allow create: if isRoomMember(roomId) && 
+          request.resource.data.userId == request.auth.uid &&
+          request.resource.data.emoji is string &&
+          request.resource.data.emoji.size() <= 10;
+
+        allow update: if false;
+
+        allow delete: if isRoomMember(roomId);
+      }
+
+      // Room Watchlist Subcollection
+      match /watchlist/{itemId} {
+        allow read: if isRoomMember(roomId);
+
+        allow create: if isRoomMember(roomId) && 
+          request.resource.data.addedByUid == request.auth.uid &&
+          request.resource.data.title is string &&
+          request.resource.data.videoUrl is string;
+
+        allow update: if false;
+
+        allow delete: if isRoomMember(roomId);
+      }
+
+      // Room Playback Queue Subcollection
+      match /queue/{itemId} {
+        allow read: if isRoomMember(roomId);
+
+        allow create: if isRoomMember(roomId) && 
+          request.resource.data.addedByUid == request.auth.uid &&
+          request.resource.data.title is string &&
+          request.resource.data.videoUrl is string;
+
+        allow update: if isRoomMember(roomId);
+
+        allow delete: if isRoomMember(roomId);
+      }
+
+      // Room Voting Sessions Subcollection
+      match /voting/{sessionId} {
+        allow read: if isRoomMember(roomId);
+        allow create, update, delete: if isRoomMember(roomId);
+
+        match /ballots/{ballotUid} {
+          allow read: if isRoomMember(roomId);
+
+          allow create, update: if isRoomMember(roomId) && 
+            request.auth.uid == ballotUid &&
+            request.resource.data.userId == request.auth.uid &&
+            get(/databases/$(database)/documents/rooms/$(roomId)/voting/$(sessionId)).data.status != 'ended';
+
+          allow delete: if isRoomMember(roomId) && request.auth.uid == ballotUid &&
+            get(/databases/$(database)/documents/rooms/$(roomId)/voting/$(sessionId)).data.status != 'ended';
+        }
+
+        match /nominations/{nominationId} {
+          allow read: if isRoomMember(roomId);
+
+          allow create: if isRoomMember(roomId) && 
+            request.resource.data.nominatedByUid == request.auth.uid &&
+            get(/databases/$(database)/documents/rooms/$(roomId)/voting/$(sessionId)).data.status != 'ended';
+
+          allow update: if false;
+
+          allow delete: if isRoomMember(roomId);
+        }
+      }
+
+      // Room Whiteboard Subcollection
+      match /whiteboard/{strokeId} {
+        allow read: if isRoomMember(roomId);
+
+        allow create: if isRoomMember(roomId) && 
+          request.resource.data.userId == request.auth.uid &&
+          request.resource.data.color is string &&
+          request.resource.data.width is number &&
+          request.resource.data.points is list &&
+          request.resource.data.points.size() <= 1000;
+
+        allow update: if false;
+
+        allow delete: if isRoomMember(roomId);
+      }
+    }
+
+    // Memories Collection
+    match /memories/{memoryId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn() && request.resource.data.createdByUid == request.auth.uid;
+
+      allow update, delete: if isSignedIn() && (
+        !('createdByUid' in resource.data) || resource.data.createdByUid == request.auth.uid
+      );
+    }
+
+    // Friendships Collection
+    match /friendships/{friendshipId} {
+      allow read: if isSignedIn() && request.auth.uid in resource.data.users;
+
+      allow create: if isSignedIn() &&
+        request.resource.data.requesterUid == request.auth.uid &&
+        request.auth.uid in request.resource.data.users &&
+        request.resource.data.users.size() == 2 &&
+        request.resource.data.requesterUid != request.resource.data.recipientUid &&
+        request.resource.data.status == 'pending';
+
+      allow update: if isSignedIn() &&
+        request.auth.uid in resource.data.users &&
+        request.resource.data.requesterUid == resource.data.requesterUid &&
+        request.resource.data.recipientUid == resource.data.recipientUid &&
+        request.resource.data.users == resource.data.users &&
+        (
+          (resource.data.status == 'pending' && request.auth.uid == resource.data.recipientUid && request.resource.data.status in ['accepted', 'rejected']) ||
+          (resource.data.status == 'pending' && request.auth.uid == resource.data.requesterUid && request.resource.data.status == 'rejected')
+        );
+
+      allow delete: if isSignedIn() && request.auth.uid in resource.data.users;
+    }
+
+    // Room Invitations Collection
+    match /room_invites/{inviteId} {
+      allow read: if isSignedIn() && (
+        resource.data.recipientUid == request.auth.uid || 
+        resource.data.inviterUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() && 
+        request.resource.data.inviterUid == request.auth.uid &&
+        request.resource.data.inviterUid != request.resource.data.recipientUid &&
+        request.resource.data.status == 'pending' &&
+        isRoomMember(request.resource.data.roomId);
+
+      allow update: if isSignedIn() && (
+        resource.data.recipientUid == request.auth.uid || 
+        resource.data.inviterUid == request.auth.uid
+      ) &&
+      request.resource.data.roomId == resource.data.roomId &&
+      request.resource.data.inviterUid == resource.data.inviterUid &&
+      request.resource.data.recipientUid == resource.data.recipientUid &&
+      request.resource.data.inviteCode == resource.data.inviteCode;
+
+      allow delete: if isSignedIn() && (
+        resource.data.recipientUid == request.auth.uid || 
+        resource.data.inviterUid == request.auth.uid
+      );
+    }
+  }
+}

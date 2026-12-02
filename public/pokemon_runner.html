@@ -1,0 +1,1046 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pikachu Dash - Infinite Runner</title>
+  <style>
+    /* Premium visual presentation styled to match the room aesthetic */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      background-color: #090909;
+      color: #f5f5f7;
+      font-family: 'Courier New', Courier, monospace;
+      overflow: hidden;
+      display: flex;
+      flex-col: column;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      user-select: none;
+    }
+    #game-container {
+      position: relative;
+      width: 100%;
+      max-width: 800px;
+      height: 400px;
+      background-color: #111111;
+      border: 1px solid #1b1b1b;
+      border-radius: 4px;
+      overflow: hidden;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    /* Loading overlay */
+    #loading-overlay {
+      position: absolute;
+      inset: 0;
+      background-color: #090909;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 15px;
+      z-index: 10;
+      font-family: inherit;
+    }
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid rgba(242, 100, 25, 0.1);
+      border-top-color: #f26419;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    .loading-text {
+      font-size: 14px;
+      letter-spacing: 2px;
+      color: #888888;
+      text-transform: uppercase;
+    }
+    /* Controls guide bar */
+    #controls-bar {
+      margin-top: 15px;
+      text-align: center;
+      font-size: 11px;
+      color: #555555;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .key-cap {
+      background-color: #1b1b1b;
+      border: 1px solid #333333;
+      padding: 2px 6px;
+      border-radius: 3px;
+      color: #aaaaaa;
+      font-weight: bold;
+      margin: 0 2px;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="game-container" id="game_box">
+    <!-- Loader element -->
+    <div id="loading-overlay" id="loader">
+      <div class="spinner" id="spinner_icon"></div>
+      <div class="loading-text" id="loading_label">Loading Pikachu Dash...</div>
+    </div>
+    
+    <!-- Drawing context canvas -->
+    <canvas id="gameCanvas"></canvas>
+  </div>
+
+  <div id="controls-bar" id="controls_guide">
+    Press <span class="key-cap">Space</span> / <span class="key-cap">▲</span> to Jump (Hold to Jump Higher) &nbsp;|&nbsp; 
+    Press <span class="key-cap">▼</span> to Duck &nbsp;|&nbsp; 
+    Press <span class="key-cap">Space</span> to restart on Game Over
+  </div>
+
+  <script>
+    // Constants and Configuration
+    const CANVAS_WIDTH = 800;
+    const CANVAS_HEIGHT = 400;
+    const GROUND_OFFSET = 60; // Distance of road from bottom of canvas
+    const GROUND_Y = CANVAS_HEIGHT - GROUND_OFFSET;
+
+    const GRAVITY = 0.55;
+    const JUMP_FORCE = -11.5;
+    const MIN_JUMP_FORCE = -4.5;
+    const BASE_GAME_SPEED = 6.0;
+    const MAX_GAME_SPEED = 14.0;
+    const SPAWN_INTERVAL_BASE = 1500; // in ms
+    const INVINCIBILITY_DURATION = 5000; // 5 seconds of star power
+
+    // Asset URLs (Official PokeAPI Sprites)
+    const ASSETS = {
+      pikachu: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/25.png",
+      diglett: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/50.png",
+      dugtrio: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/51.png",
+      cubone: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/104.png",
+      pidgey: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/16.png",
+      fearow: "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/22.png"
+    };
+
+    // Canvas & Setup
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = CANVAS_WIDTH;
+    canvas.height = CANVAS_HEIGHT;
+
+    // Game state trackers
+    let state = 'START'; // 'START', 'PLAYING', 'GAME_OVER'
+    let score = 0;
+    let highScore = parseInt(localStorage.getItem('pika_high_score') || '0', 10);
+    let gameSpeed = BASE_GAME_SPEED;
+    let lastTime = 0;
+    let obstacleTimer = 0;
+    let obstacleSpawnInterval = SPAWN_INTERVAL_BASE;
+
+    // Game Entities lists
+    let player;
+    let obstacles = [];
+    let powerups = [];
+    let particles = [];
+    let backgroundClouds = [];
+
+    // Keys state
+    const keys = {
+      jump: false,
+      duck: false
+    };
+
+    // Preloaded Images Cache
+    const images = {};
+
+    // -------------------------------------------------------------
+    // Image Preloader and Fallback Graphics
+    // -------------------------------------------------------------
+    function preloadAssets() {
+      const promises = Object.entries(ASSETS).map(([key, url]) => {
+        return new Promise((resolve) => {
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          img.onload = () => {
+            images[key] = img;
+            resolve();
+          };
+          img.onerror = () => {
+            console.warn(`Could not load PokeAPI asset ${key}. Using vector placeholder.`);
+            images[key] = null; // Mark to trigger custom fallback draw in code
+            resolve();
+          };
+          img.src = url;
+        });
+      });
+
+      Promise.all(promises).then(() => {
+        // Hide loader overlay once preloading settles
+        const overlay = document.getElementById('loading-overlay');
+        if (overlay) {
+          overlay.style.transition = 'opacity 0.5s ease';
+          overlay.style.opacity = '0';
+          setTimeout(() => overlay.remove(), 500);
+        }
+        initGame();
+      });
+    }
+
+    // Custom fallback generator if sprites can't load
+    function drawFallbackPikachu(ctx, x, y, w, h, isDucking, isInvincible, flashState) {
+      ctx.save();
+      if (isInvincible && flashState) {
+        ctx.fillStyle = '#ffea00';
+        ctx.shadowColor = '#f26419';
+        ctx.shadowBlur = 15;
+      } else {
+        ctx.fillStyle = '#fedc56'; // Pikachu yellow
+      }
+      
+      // Draw body
+      ctx.beginPath();
+      if (isDucking) {
+        ctx.ellipse(x + w/2, y + h/2, w/2, h/2, 0, 0, Math.PI * 2);
+      } else {
+        ctx.ellipse(x + w/2, y + h/2, w/3, h/2, 0, 0, Math.PI * 2);
+      }
+      ctx.fill();
+
+      // Ears
+      ctx.fillStyle = '#fedc56';
+      ctx.beginPath();
+      ctx.moveTo(x + w/3, y + h/3);
+      ctx.lineTo(x + w/4, y - h/6);
+      ctx.lineTo(x + w/2, y + h/4);
+      ctx.fill();
+      ctx.fillStyle = '#000000';
+      ctx.beginPath();
+      ctx.moveTo(x + w/4, y - h/6);
+      ctx.lineTo(x + w/3.5, y - h/12);
+      ctx.lineTo(x + w/3.2, y);
+      ctx.fill();
+
+      // Cheeks
+      ctx.fillStyle = '#ff2a2a';
+      ctx.beginPath();
+      ctx.arc(x + w/1.8, y + h/2, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Eye
+      ctx.fillStyle = '#000';
+      ctx.beginPath();
+      ctx.arc(x + w/1.5, y + h/3, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // -------------------------------------------------------------
+    // Particles System
+    // -------------------------------------------------------------
+    class Particle {
+      constructor(x, y, type = 'dust') {
+        this.x = x;
+        this.y = y;
+        this.type = type; // 'dust', 'spark', 'burst'
+        this.alpha = 1.0;
+        
+        if (type === 'dust') {
+          this.vx = -gameSpeed * 0.3 - Math.random() * 1.5;
+          this.vy = -Math.random() * 1.0;
+          this.size = Math.random() * 3 + 2;
+          this.decay = Math.random() * 0.05 + 0.02;
+          this.color = '#555555';
+        } else if (type === 'spark') {
+          this.vx = -gameSpeed * 0.2 + (Math.random() - 0.5) * 4;
+          this.vy = (Math.random() - 0.5) * 4 - 1;
+          this.size = Math.random() * 4 + 2;
+          this.decay = Math.random() * 0.08 + 0.04;
+          this.color = Math.random() > 0.4 ? '#ffea00' : '#f26419';
+        } else { // 'burst'
+          const angle = Math.random() * Math.PI * 2;
+          const force = Math.random() * 5 + 3;
+          this.vx = Math.cos(angle) * force;
+          this.vy = Math.sin(angle) * force;
+          this.size = Math.random() * 6 + 3;
+          this.decay = Math.random() * 0.04 + 0.02;
+          this.color = Math.random() > 0.5 ? '#ffcc00' : '#9c5a3c';
+        }
+      }
+
+      update(dt) {
+        const factor = dt / 16.666;
+        this.x += this.vx * factor;
+        this.y += this.vy * factor;
+        if (this.type === 'spark') {
+          this.vy += 0.05 * factor; // spark gravity drift
+        }
+        this.alpha -= this.decay * factor;
+      }
+
+      draw(ctx) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, this.alpha);
+        ctx.fillStyle = this.color;
+        
+        if (this.type === 'spark') {
+          // Draw lightning bolt spark shape
+          ctx.beginPath();
+          ctx.moveTo(this.x, this.y);
+          ctx.lineTo(this.x + this.size, this.y - this.size);
+          ctx.lineTo(this.x + this.size/2, this.y + this.size/4);
+          ctx.lineTo(this.x + this.size * 1.2, this.y + this.size * 1.2);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.fillRect(this.x, this.y, this.size, this.size);
+        }
+        ctx.restore();
+      }
+    }
+
+    // -------------------------------------------------------------
+    // Player Entity Class (Pikachu)
+    // -------------------------------------------------------------
+    class Player {
+      constructor() {
+        this.width = 54;
+        this.height = 54;
+        this.x = 80;
+        this.y = GROUND_Y - this.height;
+        this.vy = 0;
+        
+        this.onGround = true;
+        this.isDucking = false;
+        
+        this.invincibilityTimer = 0;
+        this.flashCounter = 0;
+        this.flashState = true;
+      }
+
+      jump() {
+        if (this.onGround) {
+          this.vy = JUMP_FORCE;
+          this.onGround = false;
+          this.isDucking = false;
+          // Spawn initial launch dust
+          for (let i = 0; i < 5; i++) {
+            particles.push(new Particle(this.x + 10, GROUND_Y - 5, 'dust'));
+          }
+        }
+      }
+
+      duck(press) {
+        if (press) {
+          this.isDucking = true;
+          if (this.onGround) {
+            this.height = 27; // Halve height
+            this.y = GROUND_Y - this.height;
+          }
+        } else {
+          this.isDucking = false;
+          this.height = 54; // Restore height
+          if (this.onGround) {
+            this.y = GROUND_Y - this.height;
+          }
+        }
+      }
+
+      update(dt) {
+        const factor = dt / 16.666;
+        
+        // Dynamic velocity and gravity modeling
+        if (!this.onGround) {
+          this.vy += GRAVITY * factor;
+          this.y += this.vy * factor;
+
+          // Short-hop control cap
+          if (!keys.jump && this.vy < MIN_JUMP_FORCE) {
+            this.vy = MIN_JUMP_FORCE;
+          }
+        }
+
+        // Snapping and ground collision checks
+        if (this.y >= GROUND_Y - this.height) {
+          this.y = GROUND_Y - this.height;
+          this.vy = 0;
+          this.onGround = true;
+        }
+
+        // Emit ground running particles
+        if (this.onGround && state === 'PLAYING') {
+          if (Math.random() < 0.15) {
+            particles.push(new Particle(this.x + 5, GROUND_Y - 5, 'dust'));
+          }
+        }
+
+        // Invincibility management
+        if (this.invincibilityTimer > 0) {
+          this.invincibilityTimer -= dt;
+          this.flashCounter += dt;
+          if (this.flashCounter >= 80) {
+            this.flashState = !this.flashState;
+            this.flashCounter = 0;
+          }
+          // Spawn spark trail particles
+          if (Math.random() < 0.4) {
+            particles.push(new Particle(this.x + this.width / 2, this.y + this.height / 2, 'spark'));
+          }
+        } else {
+          this.invincibilityTimer = 0;
+        }
+      }
+
+      draw(ctx) {
+        const pikaImg = images.pikachu;
+        const flashVal = (this.invincibilityTimer > 0 && !this.flashState);
+        
+        ctx.save();
+        if (flashVal) {
+          ctx.filter = 'hue-rotate(180deg) brightness(1.5)';
+        }
+
+        if (pikaImg) {
+          // Render based on standing/ducking state
+          if (this.isDucking) {
+            ctx.drawImage(
+              pikaImg, 
+              this.x - 6, 
+              this.y - 12, 
+              this.width * 1.25, 
+              this.width // squashed render
+            );
+          } else {
+            ctx.drawImage(
+              pikaImg, 
+              this.x, 
+              this.y, 
+              this.width, 
+              this.height
+            );
+          }
+        } else {
+          // Robust elegant vector fallback
+          drawFallbackPikachu(ctx, this.x, this.y, this.width, this.height, this.isDucking, this.invincibilityTimer > 0, this.flashState);
+        }
+        ctx.restore();
+
+        // Invincibility indicator bar above head
+        if (this.invincibilityTimer > 0) {
+          const ratio = this.invincibilityTimer / INVINCIBILITY_DURATION;
+          const barW = 50;
+          const barH = 5;
+          const bx = this.x + (this.width - barW) / 2;
+          const by = this.y - 15;
+
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+          ctx.fillRect(bx, by, barW, barH);
+          ctx.fillStyle = '#ffcc00';
+          ctx.fillRect(bx, by, barW * ratio, barH);
+        }
+      }
+
+      getHitbox() {
+        // Slightly inset (12%) collision box so hit feels clean and fair
+        const insetX = this.width * 0.12;
+        const insetY = this.height * 0.12;
+        return {
+          x: this.x + insetX,
+          y: this.y + insetY,
+          width: this.width - insetX * 2,
+          height: this.height - insetY * 2
+        };
+      }
+    }
+
+    // -------------------------------------------------------------
+    // Obstacle Entity Class
+    // -------------------------------------------------------------
+    class Obstacle {
+      constructor() {
+        // Standardize obstacle properties
+        this.id = Math.random();
+        this.angle = 0;
+        this.spinSpeed = (Math.random() - 0.5) * 0.05;
+
+        // Determine if we spawn flying bird (unlocks at score >= 10)
+        const canSpawnFlying = score >= 10;
+        const isFlying = canSpawnFlying && Math.random() < 0.35;
+
+        if (isFlying) {
+          this.type = Math.random() < 0.6 ? 'pidgey' : 'fearow';
+          this.width = 44;
+          this.height = 44;
+          // Spawn at 3 variable heights: Low (jump), Mid (duck), High (run under)
+          const heightRoll = Math.random();
+          if (heightRoll < 0.35) {
+            this.y = GROUND_Y - 32; // Low (must jump high)
+          } else if (heightRoll < 0.7) {
+            this.y = GROUND_Y - 60; // Mid (must duck!)
+          } else {
+            this.y = GROUND_Y - 100; // High (run under easily)
+          }
+          this.wingPhase = 0;
+        } else {
+          // Ground obstacles: Diglett, Dugtrio, Cubone
+          const roll = Math.random();
+          if (roll < 0.35) {
+            this.type = 'diglett';
+            this.width = 38;
+            this.height = 38;
+          } else if (roll < 0.7) {
+            this.type = 'dugtrio';
+            this.width = 52;
+            this.height = 44;
+          } else {
+            this.type = 'cubone';
+            this.width = 42;
+            this.height = 42;
+          }
+          this.y = GROUND_Y - this.height;
+        }
+
+        this.x = CANVAS_WIDTH + 50;
+      }
+
+      update(dt) {
+        const factor = dt / 16.666;
+        this.x -= gameSpeed * factor;
+        
+        if (this.type === 'pidgey' || this.type === 'fearow') {
+          this.wingPhase += 0.15 * factor;
+        } else {
+          this.angle += this.spinSpeed * factor;
+        }
+      }
+
+      draw(ctx) {
+        const img = images[this.type];
+        ctx.save();
+        
+        // Translate to obstacle center for neat centering or rotation animations
+        const cx = this.x + this.width / 2;
+        const cy = this.y + this.height / 2;
+        ctx.translate(cx, cy);
+
+        // Ground rocks/skulls have simple angular offset rotations
+        if (this.type === 'cubone') {
+          ctx.rotate(this.angle);
+        }
+
+        // Flying obstacles wing-flap simulation
+        if (this.type === 'pidgey' || this.type === 'fearow') {
+          const flap = Math.sin(this.wingPhase) * 0.15;
+          ctx.scale(1, 1 + flap);
+        }
+
+        if (img) {
+          ctx.drawImage(img, -this.width / 2, -this.height / 2, this.width, this.height);
+        } else {
+          // Robust fallback shapes if sprites are absent
+          ctx.fillStyle = this.type === 'dugtrio' || this.type === 'diglett' ? '#a0522d' : '#888888';
+          ctx.fillRect(-this.width / 2, -this.height / 2, this.width, this.height);
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(-this.width / 2, -this.height / 2, this.width, this.height);
+        }
+        ctx.restore();
+      }
+
+      getHitbox() {
+        // Safe 15% inset boundaries to ensure friendly visual clearance
+        const insetX = this.width * 0.15;
+        const insetY = this.height * 0.15;
+        return {
+          x: this.x + insetX,
+          y: this.y + insetY,
+          width: this.width - insetX * 2,
+          height: this.height - insetY * 2
+        };
+      }
+    }
+
+    // -------------------------------------------------------------
+    // Power-up Entity Class (Thunder Stone)
+    // -------------------------------------------------------------
+    class Powerup {
+      constructor() {
+        this.width = 30;
+        this.height = 30;
+        this.x = CANVAS_WIDTH + 100;
+        this.y = GROUND_Y - 35 - Math.random() * 40; // Spawns floating
+        this.bobAngle = 0;
+      }
+
+      update(dt) {
+        const factor = dt / 16.666;
+        this.x -= gameSpeed * factor;
+        this.bobAngle += 0.08 * factor;
+      }
+
+      draw(ctx) {
+        ctx.save();
+        // Hovering bob animation
+        const offset = Math.sin(this.bobAngle) * 4;
+        const cx = this.x + this.width / 2;
+        const cy = this.y + this.height / 2 + offset;
+
+        // Draw shiny glowing outer corona
+        ctx.shadowColor = '#ffcc00';
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = '#f26419';
+        
+        // Simple crisp hand-drawn canvas polygon representing Thunder Stone
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 15); // Top
+        ctx.lineTo(cx + 12, cy - 3);
+        ctx.lineTo(cx + 4, cy + 15); // Bottom
+        ctx.lineTo(cx - 12, cy + 3);
+        ctx.closePath();
+        ctx.fill();
+
+        // Core lightning insignia
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#ffea00';
+        ctx.beginPath();
+        ctx.moveTo(cx + 2, cy - 10);
+        ctx.lineTo(cx - 4, cy + 1);
+        ctx.lineTo(cx + 1, cy + 1);
+        ctx.lineTo(cx - 2, cy + 10);
+        ctx.lineTo(cx + 5, cy - 1);
+        ctx.lineTo(cx, cy - 1);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      getHitbox() {
+        return {
+          x: this.x,
+          y: this.y,
+          width: this.width,
+          height: this.height
+        };
+      }
+    }
+
+    // -------------------------------------------------------------
+    // Aesthetic Background Decoration Class (Parallax Cloud)
+    // -------------------------------------------------------------
+    class Cloud {
+      constructor(randomX = false) {
+        this.x = randomX ? Math.random() * CANVAS_WIDTH : CANVAS_WIDTH + 100;
+        this.y = Math.random() * 120 + 20;
+        this.speed = Math.random() * 0.4 + 0.1;
+        this.width = Math.random() * 60 + 40;
+        this.height = this.width * 0.4;
+      }
+
+      update(dt) {
+        const factor = dt / 16.666;
+        this.x -= (this.speed + gameSpeed * 0.05) * factor; // slow parallax shift
+      }
+
+      draw(ctx, scoreColor) {
+        ctx.save();
+        // Render cloud with subtle adaptation color matching day/night threshold
+        ctx.fillStyle = scoreColor === '#141419' ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.08)';
+        ctx.beginPath();
+        ctx.ellipse(this.x, this.y, this.width/2, this.height/2, 0, 0, Math.PI * 2);
+        ctx.ellipse(this.x - this.width/4, this.y + this.height/6, this.width/3, this.height/3, 0, 0, Math.PI * 2);
+        ctx.ellipse(this.x + this.width/4, this.y + this.height/6, this.width/3, this.height/3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // -------------------------------------------------------------
+    // Core Game Initialization & Loops
+    // -------------------------------------------------------------
+    function initGame() {
+      player = new Player();
+      obstacles = [];
+      powerups = [];
+      particles = [];
+      backgroundClouds = [];
+      
+      score = 0;
+      gameSpeed = BASE_GAME_SPEED;
+      obstacleSpawnInterval = SPAWN_INTERVAL_BASE;
+      obstacleTimer = 0;
+
+      // Seed initial background cloud decoration
+      for (let i = 0; i < 5; i++) {
+        backgroundClouds.push(new Cloud(true));
+      }
+
+      // Draw initial menu state
+      lastTime = performance.now();
+      requestAnimationFrame(gameLoop);
+    }
+
+    function restartGame() {
+      player = new Player();
+      obstacles = [];
+      powerups = [];
+      particles = [];
+      score = 0;
+      gameSpeed = BASE_GAME_SPEED;
+      obstacleSpawnInterval = SPAWN_INTERVAL_BASE;
+      obstacleTimer = 0;
+      state = 'PLAYING';
+    }
+
+    // Mathematical Interpolation for Background Cycle
+    function lerpColor(c1, c2, factor) {
+      const r = Math.round(c1.r + (c2.r - c1.r) * factor);
+      const g = Math.round(c1.g + (c2.g - c1.g) * factor);
+      const b = Math.round(c1.b + (c2.b - c1.b) * factor);
+      return `rgb(${r}, ${g}, ${b})`;
+    }
+
+    function getBgColor(score) {
+      const c1 = { r: 235, g: 235, b: 238 }; // clean light gray
+      const c2 = { r: 74, g: 48, b: 102 };   // dusky purple
+      const c3 = { r: 10, g: 15, b: 36 };    // midnight blue
+      
+      if (score <= 20) {
+        return lerpColor(c1, c2, score / 20);
+      } else if (score <= 50) {
+        return lerpColor(c2, c3, (score - 20) / 30);
+      } else {
+        return `rgb(${c3.r}, ${c3.g}, ${c3.b})`;
+      }
+    }
+
+    function getTextColor(score) {
+      const tc1 = { r: 20, g: 20, b: 25 };     // dark slate
+      const tc2 = { r: 245, g: 245, b: 250 }; // light gray
+      
+      if (score <= 15) {
+        return `rgb(${tc1.r}, ${tc1.g}, ${tc1.b})`;
+      } else if (score <= 25) {
+        const factor = (score - 15) / 10;
+        return lerpColor(tc1, tc2, factor);
+      } else {
+        return `rgb(${tc2.r}, ${tc2.g}, ${tc2.b})`;
+      }
+    }
+
+    // Standard AABB Collision Checker
+    function checkCollision(r1, r2) {
+      return (
+        r1.x < r2.x + r2.width &&
+        r1.x + r1.width > r2.x &&
+        r1.y < r2.y + r2.height &&
+        r1.y + r1.height > r2.y
+      );
+    }
+
+    // -------------------------------------------------------------
+    // Main Game Loop Engine
+    // -------------------------------------------------------------
+    function gameLoop(time) {
+      const dt = Math.min(50, time - lastTime); // Cap delta-time spike on window unfocus
+      lastTime = time;
+
+      update(dt);
+      draw();
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    function update(dt) {
+      // Background clouds update independent of state
+      backgroundClouds.forEach(cloud => cloud.update(dt));
+      backgroundClouds = backgroundClouds.filter(cloud => cloud.x > -150);
+      if (backgroundClouds.length < 5) {
+        backgroundClouds.push(new Cloud());
+      }
+
+      if (state !== 'PLAYING') {
+        player.update(dt);
+        particles.forEach(p => p.update(dt));
+        particles = particles.filter(p => p.alpha > 0);
+        return;
+      }
+
+      // Smooth difficulty progression based on score
+      gameSpeed = Math.min(MAX_GAME_SPEED, BASE_GAME_SPEED + score * 0.04);
+      obstacleSpawnInterval = Math.max(850, SPAWN_INTERVAL_BASE - score * 12);
+
+      // Score counter tracking
+      score += dt * 0.01;
+      const roundedScore = Math.floor(score);
+      if (roundedScore > highScore) {
+        highScore = roundedScore;
+        localStorage.setItem('pika_high_score', highScore);
+      }
+
+      // Update Player
+      player.update(dt);
+
+      // Spawn Obstacles & Items with forced spacing limits
+      obstacleTimer += dt;
+      if (obstacleTimer >= obstacleSpawnInterval) {
+        obstacleTimer = 0;
+        
+        // Determine whether to spawn a power-up (~10% chance, enforced min distance)
+        const canSpawnPowerup = powerups.length === 0 && Math.random() < 0.12;
+        if (canSpawnPowerup) {
+          powerups.push(new Powerup());
+        } else {
+          obstacles.push(new Obstacle());
+        }
+      }
+
+      // Update and Filter Obstacles
+      obstacles.forEach(obs => obs.update(dt));
+      obstacles = obstacles.filter(obs => obs.x > -100);
+
+      // Update and Filter Powerups
+      powerups.forEach(pw => pw.update(dt));
+      powerups = powerups.filter(pw => pw.x > -100);
+
+      // Update and Filter Particles
+      particles.forEach(p => p.update(dt));
+      particles = particles.filter(p => p.alpha > 0);
+
+      // Handle Powerup pickup collision
+      const playerHitbox = player.getHitbox();
+      powerups.forEach((pw, idx) => {
+        if (checkCollision(playerHitbox, pw.getHitbox())) {
+          // Play premium electric zap feedback and activate invincibility
+          player.invincibilityTimer = INVINCIBILITY_DURATION;
+          for (let i = 0; i < 15; i++) {
+            particles.push(new Particle(pw.x + 15, pw.y + 15, 'spark'));
+          }
+          powerups.splice(idx, 1);
+        }
+      });
+
+      // Handle Obstacle Collisions
+      obstacles.forEach((obs, idx) => {
+        if (checkCollision(playerHitbox, obs.getHitbox())) {
+          if (player.invincibilityTimer > 0) {
+            // Invincible smash effect
+            for (let i = 0; i < 12; i++) {
+              particles.push(new Particle(obs.x + obs.width/2, obs.y + obs.height/2, 'burst'));
+            }
+            obstacles.splice(idx, 1);
+          } else {
+            // End Game immediately
+            state = 'GAME_OVER';
+            // Splash dust particle ring
+            for (let i = 0; i < 10; i++) {
+              particles.push(new Particle(player.x + player.width/2, player.y + player.height/2, 'dust'));
+            }
+          }
+        }
+      });
+    }
+
+    function draw() {
+      const activeBgColor = getBgColor(score);
+      const activeTextColor = getTextColor(score);
+
+      // Paint backdrop
+      ctx.fillStyle = activeBgColor;
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+      // Draw aesthetic background decoration layers
+      backgroundClouds.forEach(cloud => cloud.draw(ctx, activeTextColor));
+
+      // Draw Scrolling Pixel Ground Line
+      ctx.save();
+      ctx.strokeStyle = activeTextColor === 'rgb(20, 20, 25)' ? 'rgba(20, 20, 25, 0.15)' : 'rgba(255, 255, 255, 0.15)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y);
+      ctx.lineTo(CANVAS_WIDTH, GROUND_Y);
+      ctx.stroke();
+
+      // Scrolling dashed road markings
+      ctx.strokeStyle = activeTextColor === 'rgb(20, 20, 25)' ? 'rgba(20, 20, 25, 0.4)' : 'rgba(255, 255, 255, 0.4)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([12, 18]);
+      ctx.lineDashOffset = (performance.now() * 0.01 * gameSpeed) % 30;
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y + 4);
+      ctx.lineTo(CANVAS_WIDTH, GROUND_Y + 4);
+      ctx.stroke();
+      ctx.restore();
+
+      // Draw Entities
+      powerups.forEach(pw => pw.draw(ctx));
+      obstacles.forEach(obs => obs.draw(ctx));
+      player.draw(ctx);
+      particles.forEach(p => p.draw(ctx));
+
+      // Paint UI Text Elements
+      ctx.save();
+      ctx.fillStyle = activeTextColor;
+      ctx.font = '900 11px monospace';
+      ctx.textAlign = 'right';
+
+      // Live scoreboard with leading zeros format
+      const scoreStr = String(Math.floor(score)).padStart(5, '0');
+      const hiScoreStr = String(highScore).padStart(5, '0');
+      ctx.fillText(`HI ${hiScoreStr}  ${scoreStr}`, CANVAS_WIDTH - 20, 30);
+      ctx.restore();
+
+      // Render Day-Night cycle info tags
+      ctx.save();
+      ctx.fillStyle = activeTextColor;
+      ctx.globalAlpha = 0.5;
+      ctx.font = '800 9px monospace';
+      ctx.textAlign = 'left';
+      let sectorLabel = "ZONE: MT. MOON FOOTHILLS";
+      if (score >= 50) sectorLabel = "ZONE: DEEP MIDNIGHT FOREST";
+      else if (score >= 20) sectorLabel = "ZONE: PURPLE CASCADE DUSK";
+      ctx.fillText(sectorLabel, 20, 30);
+      ctx.restore();
+
+      // Context state text overlays
+      if (state === 'START') {
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.7)';
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffcc00';
+        ctx.font = '900 32px monospace';
+        ctx.shadowColor = '#f26419';
+        ctx.shadowBlur = 10;
+        ctx.fillText('PIKACHU RUNNER', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 40);
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '14px monospace';
+        ctx.fillText('PRESS SPACE OR TAP TO PLAY', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 15);
+
+        ctx.fillStyle = '#888888';
+        ctx.font = '10px monospace';
+        ctx.fillText('COLLECT THUNDER STONES TO DESTROY OBSTACLES', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 45);
+        ctx.restore();
+      }
+
+      if (state === 'GAME_OVER') {
+        ctx.save();
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ff2a2a';
+        ctx.font = '900 28px monospace';
+        ctx.fillText('G A M E   O V E R', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 30);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '13px monospace';
+        ctx.fillText(`SCORE CAPTURED: ${Math.floor(score)}`, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 15);
+        ctx.fillStyle = '#ffcc00';
+        ctx.fillText('PRESS SPACE OR CLICK TO JUMP BACK IN', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 45);
+        ctx.restore();
+      }
+    }
+
+    // -------------------------------------------------------------
+    // Input & Interaction Handlers
+    // -------------------------------------------------------------
+    function handleKeyDown(e) {
+      if (e.repeat) return; // Prevent layout-bouncing key repeats
+      
+      if (e.code === 'Space' || e.code === 'ArrowUp') {
+        e.preventDefault();
+        keys.jump = true;
+        if (state === 'START') {
+          state = 'PLAYING';
+        } else if (state === 'GAME_OVER') {
+          restartGame();
+        } else if (state === 'PLAYING') {
+          player.jump();
+        }
+      } else if (e.code === 'ArrowDown') {
+        e.preventDefault();
+        keys.duck = true;
+        if (state === 'PLAYING') {
+          player.duck(true);
+        }
+      }
+    }
+
+    function handleKeyUp(e) {
+      if (e.code === 'Space' || e.code === 'ArrowUp') {
+        keys.jump = false;
+      } else if (e.code === 'ArrowDown') {
+        keys.duck = false;
+        if (state === 'PLAYING') {
+          player.duck(false);
+        }
+      }
+    }
+
+    // Touch support for full responsiveness on mobile screens
+    function handleTouchStart(e) {
+      e.preventDefault();
+      if (state === 'START') {
+        state = 'PLAYING';
+      } else if (state === 'GAME_OVER') {
+        restartGame();
+      } else if (state === 'PLAYING') {
+        // If touching bottom 1/3 of screens, trigger duck, otherwise jump
+        const rect = canvas.getBoundingClientRect();
+        const touchY = e.touches[0].clientY - rect.top;
+        if (touchY > rect.height * 0.7) {
+          keys.duck = true;
+          player.duck(true);
+        } else {
+          keys.jump = true;
+          player.jump();
+        }
+      }
+    }
+
+    function handleTouchEnd(e) {
+      e.preventDefault();
+      keys.jump = false;
+      keys.duck = false;
+      if (state === 'PLAYING') {
+        player.duck(false);
+      }
+    }
+
+    // Bind event listeners
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
+    canvas.addEventListener('touchend', handleTouchEnd, { passive: false });
+    
+    // Fallback mouse click interactions
+    canvas.addEventListener('mousedown', (e) => {
+      if (state === 'START') {
+        state = 'PLAYING';
+      } else if (state === 'GAME_OVER') {
+        restartGame();
+      } else if (state === 'PLAYING') {
+        player.jump();
+      }
+    });
+
+    // Start preloading process
+    preloadAssets();
+  </script>
+</body>
+</html>

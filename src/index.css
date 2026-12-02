@@ -1,0 +1,166 @@
+@import "tailwindcss";
+
+:root {
+  --background: 201 100% 13%;
+  --foreground: 0 0% 100%;
+  --muted-foreground: 240 4% 66%;
+  --primary: 0 0% 100%;
+  --primary-foreground: 0 0% 4%;
+  --secondary: 0 0% 10%;
+  --muted: 0 0% 10%;
+  --accent: 0 0% 10%;
+  --border: 0 0% 18%;
+  --input: 0 0% 18%;
+
+  --font-display: 'Instrument Serif', serif;
+  --font-body: 'Inter', sans-serif;
+}
+
+@theme {
+  --background: hsl(201 100% 13%);
+  --foreground: hsl(0 0% 100%);
+  --muted-foreground: hsl(240 4% 66%);
+  --primary: hsl(0 0% 100%);
+  --primary-foreground: hsl(0 0% 4%);
+  --secondary: hsl(0 0% 10%);
+  --muted: hsl(0 0% 10%);
+  --accent: hsl(0 0% 10%);
+  --border: hsl(0 0% 18%);
+  --input: hsl(0 0% 18%);
+
+  --font-sans: var(--font-body);
+  --font-display: var(--font-display);
+}
+
+body {
+  font-family: var(--font-body);
+  background-color: #08090d;
+  color: hsl(0 0% 100%);
+  margin: 0;
+  padding: 0;
+}
+
+/* Premium Atmospheric Background Gradient with deep dimensions */
+.premium-bg-gradient {
+  background: linear-gradient(135deg, #0d0f17 0%, #08090d 50%, #030406 100%);
+  position: relative;
+}
+
+.premium-bg-gradient::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 600px;
+  background: radial-gradient(circle at 50% -100px, rgba(242, 100, 25, 0.08) 0%, transparent 70%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.premium-bg-gradient::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 600px;
+  height: 600px;
+  background: radial-gradient(circle at 100% 100%, rgba(0, 112, 243, 0.04) 0%, transparent 60%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Liquid Glass effect and borders */
+.liquid-glass {
+  background: rgba(255, 255, 255, 0.01);
+  background-blend-mode: luminosity;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border: none;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.1);
+  position: relative;
+  overflow: hidden;
+}
+
+.liquid-glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.4px;
+  background: linear-gradient(180deg,
+    rgba(255,255,255,0.45) 0%, rgba(255,255,255,0.15) 20%,
+    rgba(255,255,255,0) 40%, rgba(255,255,255,0) 60%,
+    rgba(255,255,255,0.15) 80%, rgba(255,255,255,0.45) 100%);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* Custom fade-rise animations */
+@keyframes fade-rise {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-rise { 
+  animation: fade-rise 0.8s ease-out both; 
+}
+
+.animate-fade-rise-delay { 
+  animation: fade-rise 0.8s ease-out 0.2s both; 
+}
+
+.animate-fade-rise-delay-2 { 
+  animation: fade-rise 0.8s ease-out 0.4s both; 
+}
+
+/* Base custom styles for premium ambient glow effects */
+.ambient-glow-orange {
+  box-shadow: 0 0 80px 10px rgba(242, 100, 25, 0.15);
+}
+
+.ambient-glow-blue {
+  box-shadow: 0 0 80px 10px rgba(0, 112, 243, 0.15);
+}
+
+.ambient-glow-white {
+  box-shadow: 0 0 80px 10px rgba(245, 245, 247, 0.08);
+}
+
+/* Custom scrollbar styling for a clean premium desktop feel */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #090909;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #262626;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #333333;
+}
+
+/* Smooth motion configurations */
+html {
+  scroll-behavior: smooth;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+@keyframes soundwave {
+  0% {
+    height: 25%;
+  }
+  100% {
+    height: 100%;
+  }
+}
+
+

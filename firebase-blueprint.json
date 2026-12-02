@@ -1,0 +1,231 @@
+{
+  "entities": {
+    "rooms": {
+      "title": "Room State",
+      "description": "Room active media, theme, cinema mode, and active state",
+      "type": "object",
+      "properties": {
+        "activeMediaId": { "type": "string" },
+        "activeMediaTitle": { "type": "string" },
+        "activeMediaVideoUrl": { "type": "string" },
+        "activeMediaCategory": { "type": "string" },
+        "activeMediaThumbnail": { "type": "string" },
+        "activeMediaDuration": { "type": "string" },
+        "activeMediaDescription": { "type": "string" },
+        "activeMediaAddedBy": { "type": "string" },
+        "activeMediaAddedByUid": { "type": "string" },
+        "isPlaying": { "type": "boolean" },
+        "currentTime": { "type": "number" },
+        "theme": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["activeMediaId", "updatedAt"]
+    },
+    "chat": {
+      "title": "Chat Messages",
+      "description": "Room chat messages",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderDisplayName": { "type": "string" },
+        "sender": { "type": "string" },
+        "avatar": { "type": "string" },
+        "text": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["senderId", "text"]
+    },
+    "watchlist": {
+      "title": "Room Watchlist",
+      "description": "Saved media items nominated for future room playback",
+      "type": "object",
+      "properties": {
+        "mediaId": { "type": "string" },
+        "title": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "thumbnail": { "type": "string" },
+        "category": { "type": "string" },
+        "duration": { "type": "string" },
+        "description": { "type": "string" },
+        "sourceType": { "type": "string" },
+        "addedBy": { "type": "string" },
+        "addedByUid": { "type": "string" },
+        "addedByAvatar": { "type": "string" },
+        "addedAt": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["mediaId", "title", "videoUrl", "addedByUid"]
+    },
+    "queue": {
+      "title": "Playback Queue",
+      "description": "Deterministic playback queue for scheduled room media",
+      "type": "object",
+      "properties": {
+        "mediaId": { "type": "string" },
+        "position": { "type": "number" },
+        "title": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "thumbnail": { "type": "string" },
+        "category": { "type": "string" },
+        "duration": { "type": "string" },
+        "description": { "type": "string" },
+        "sourceType": { "type": "string" },
+        "addedBy": { "type": "string" },
+        "addedByUid": { "type": "string" },
+        "addedByAvatar": { "type": "string" },
+        "addedAt": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["mediaId", "position", "title", "videoUrl", "addedByUid"]
+    },
+    "votes": {
+      "title": "Group Voting Polls",
+      "description": "Poll voting sessions and candidate nominations in rooms",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "question": { "type": "string" },
+        "totalVotes": { "type": "number" },
+        "status": { "type": "string" },
+        "options": { "type": "array", "items": { "type": "object" } },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["question", "options"]
+    },
+    "memories": {
+      "title": "Shared Memories & Photos",
+      "description": "Shared photo memories in rooms",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "uploaderName": { "type": "string" },
+        "uploaderAvatar": { "type": "string" },
+        "date": { "type": "string" },
+        "location": { "type": "string" },
+        "caption": { "type": "string" },
+        "cameraSpecs": { "type": "string" },
+        "likes": { "type": "number" }
+      },
+      "required": ["imageUrl", "title"]
+    },
+    "whiteboard": {
+      "title": "Room Whiteboard Strokes",
+      "description": "Collaborative strokes drawn on the room whiteboard canvas",
+      "type": "object",
+      "properties": {
+        "strokeId": { "type": "string" },
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "color": { "type": "string" },
+        "width": { "type": "number" },
+        "tool": { "type": "string" },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "x": { "type": "number" },
+              "y": { "type": "number" }
+            }
+          }
+        },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["userId", "color", "width", "points", "createdAt"]
+    },
+    "userMedia": {
+      "title": "User Personal Media Library",
+      "description": "User uploaded video and audio metadata for personal library and room sharing with server-side HLS adaptive processing",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "fileName": { "type": "string" },
+        "storagePath": { "type": "string" },
+        "downloadUrl": { "type": "string" },
+        "mediaType": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "sizeBytes": { "type": "number" },
+        "durationSeconds": { "type": "number" },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "audioPresence": { "type": "boolean" },
+        "thumbnailUrl": { "type": "string" },
+        "status": { "type": "string" },
+        "processingStatus": { "type": "string" },
+        "processingVersion": { "type": "number" },
+        "sourceMimeType": { "type": "string" },
+        "sourceSizeBytes": { "type": "number" },
+        "streaming": {
+          "type": "object",
+          "properties": {
+            "protocol": { "type": "string" },
+            "manifestPath": { "type": "string" },
+            "manifestUrl": { "type": "string" },
+            "availableQualities": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "processingStartedAt": { "type": "string" },
+        "processingCompletedAt": { "type": "string" },
+        "processingError": { "type": "string" },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "ownerUid", "title", "fileName", "storagePath", "downloadUrl", "mediaType", "mimeType", "sizeBytes", "status"]
+    },
+    "friendships": {
+      "title": "User Friendships & Friend Requests",
+      "description": "Deterministic friendship documents linking two users",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "users": { "type": "array", "items": { "type": "string" } },
+        "requesterUid": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "users", "requesterUid", "recipientUid", "status"]
+    },
+    "notifications": {
+      "title": "User Notifications",
+      "description": "User-scoped social and room activity notifications",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorAvatar": { "type": "string" },
+        "targetUid": { "type": "string" },
+        "roomId": { "type": "string" },
+        "roomName": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "type", "actorUid", "targetUid", "title", "body", "read"]
+    }
+  },
+  "firestore": {
+    "users/{uid}/media/{mediaId}": {
+      "schema": "userMedia",
+      "description": "User personal media library documents"
+    },
+    "friendships/{friendshipId}": {
+      "schema": "friendships",
+      "description": "User friendship and request documents"
+    },
+    "users/{uid}/notifications/{notificationId}": {
+      "schema": "notifications",
+      "description": "User notification documents"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "ROOM",
+  "description": "Be together, anywhere. A premium social platform where friends naturally spend time together, watch movies, and play games in interactive ambient spaces.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
